@@ -287,8 +287,8 @@ class MangaTranslatorLocal(MangaTranslator):
                         img_filename = p + '-orig' + ext
                         img_path = os.path.join(os.path.dirname(dest), img_filename)
                         img.save(img_path, quality=self.save_quality)
-                    if self.text_regions:
-                        self._save_text_to_file(path, ctx)
+                    if ctx.text_regions:
+                        self._save_text_to_file(dest, ctx)
                 return True
         return False
 
@@ -324,7 +324,7 @@ class MangaTranslatorLocal(MangaTranslator):
         if not text_output_file:
             text_output_file = os.path.splitext(image_path)[0] + '_translations.txt'
 
-        with open(text_output_file, 'a', encoding='utf-8') as f:
+        with open(text_output_file, 'w', encoding='utf-8') as f:
             f.write(s)
 
     async def _translate_folder_batch(self, path: str, dest: str, params: dict, config: Config, file_ext: str):
@@ -421,6 +421,10 @@ class MangaTranslatorLocal(MangaTranslator):
                 
                 # 保存结果
                 for j, (ctx, (img, _, file_path, output_dest)) in enumerate(zip(batch_results, batch)):
+                    # Persist OCR text for this panel regardless of whether a rendered image exists.
+                    if (self.save_text or self.save_text_file or self.prep_manual) and ctx and ctx.text_regions:
+                        self._save_text_to_file(output_dest, ctx)
+
                     # 检查是否应该跳过没有文本的图片（遵循skip_no_text参数）
                     if self.skip_no_text and ctx and not ctx.text_regions:
                         logger.debug(f'Not saving due to --skip-no-text: {file_path}')
@@ -445,7 +449,7 @@ class MangaTranslatorLocal(MangaTranslator):
                                 img_path = os.path.join(os.path.dirname(output_dest), img_filename)
                                 img.save(img_path, quality=self.save_quality)
                             if ctx.text_regions:
-                                self._save_text_to_file(file_path, ctx)
+                                self._save_text_to_file(output_dest, ctx)
                     else:
                         # 处理没有结果的情况 - 改进逻辑以区分不同情况
                         has_original_text = ctx and hasattr(ctx, 'text_regions') and ctx.text_regions
@@ -488,6 +492,10 @@ class MangaTranslatorLocal(MangaTranslator):
                             should_save = False
                             # logger.info(f'Skipping save for retry: {file_path} (translation failed but has original text)')
                         
+                        # Save OCR text even when there is no rendered result (e.g. translator=none)
+                        if (self.save_text or self.save_text_file or self.prep_manual) and has_original_text:
+                            self._save_text_to_file(output_dest, ctx)
+
                         # 如果不跳过无文本图片，且决定保存，则保存原图
                         if should_save and not self.skip_no_text:
                             logger.info(f'Saving original image ({save_reason}): {file_path}')

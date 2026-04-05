@@ -1091,9 +1091,67 @@ class MangaTranslator:
             if config.translator.translator != Translator.none:  
                 # 自动给 ChatGPT 加上下文，其他翻译器不改变
                 # Automatically add context to ChatGPT, no change for other translators
-                texts = [region.text for region in ctx.text_regions]
-                translated_sentences = \
-                    await self._dispatch_with_context(config, texts, ctx)
+
+                # Detect continuation fragment groups: consecutive bubbles where the first
+                # ends without terminal punctuation are likely parts of the same sentence.
+                # Merge them into one translation unit so the translator sees the full
+                # sentence, then distribute the result back proportionally.
+                _SENTENCE_TERMINAL = frozenset('。！？!?」』♪….')
+                regions = ctx.text_regions
+                merge_groups: list[list[int]] = []
+                i = 0
+                while i < len(regions):
+                    group = [i]
+                    while i < len(regions) - 1:
+                        tail = regions[i].text.rstrip()
+                        if tail and tail[-1] not in _SENTENCE_TERMINAL:
+                            i += 1
+                            group.append(i)
+                        else:
+                            break
+                    merge_groups.append(group)
+                    i += 1
+
+                if any(len(g) > 1 for g in merge_groups):
+                    for grp in merge_groups:
+                        if len(grp) > 1:
+                            logger.info(
+                                f"Merging continuation bubbles for translation: "
+                                + " | ".join(regions[k].text for k in grp)
+                            )
+
+                merged_texts = [
+                    ''.join(regions[k].text for k in group)
+                    for group in merge_groups
+                ]
+                translated_merged = await self._dispatch_with_context(config, merged_texts, ctx)
+
+                # Distribute merged translations back to each original region
+                translated_sentences = []
+                for g_idx, group in enumerate(merge_groups):
+                    merged_trans = translated_merged[g_idx] if g_idx < len(translated_merged) else ''
+                    if len(group) == 1:
+                        translated_sentences.append(merged_trans)
+                    else:
+                        # Split proportionally by source character count so each bubble
+                        # receives the corresponding fraction of the Mongolian words.
+                        total_src = sum(len(regions[k].text) for k in group)
+                        words = merged_trans.split()
+                        total_words = len(words)
+                        chars_so_far = 0
+                        for pos, orig_idx in enumerate(group):
+                            src_len = len(regions[orig_idx].text)
+                            if total_src > 0 and total_words > 0:
+                                word_start = round(chars_so_far / total_src * total_words)
+                                word_end = round((chars_so_far + src_len) / total_src * total_words)
+                                if pos == len(group) - 1:
+                                    word_end = total_words  # last bubble gets remaining words
+                                segment = ' '.join(words[word_start:word_end]).strip()
+                            else:
+                                segment = merged_trans if pos == 0 else ''
+                            translated_sentences.append(segment)
+                            chars_so_far += src_len
+
             else:  
                 # 对于none翻译器，创建一个空翻译列表  
                 # For none translator, create an empty translation list  
