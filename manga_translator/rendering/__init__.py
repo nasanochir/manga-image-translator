@@ -90,41 +90,24 @@ def resize_regions_to_font_size(img: np.ndarray, text_regions: List['TextBlock']
         single_axis_expanded = False
         dst_points = None
         
-        if region.horizontal: 
-            used_rows = len(region.texts)
-            # logger.debug(f"Horizontal text - used rows: {used_rows}")
-            
-            line_text_list, _ = text_render.calc_horizontal(
-                region.font_size,
-                region.translation,
-                max_width=region.unrotated_size[0],
-                max_height=region.unrotated_size[1],
-                language=getattr(region, "target_lang", "en_US")
-            )
-            needed_rows = len(line_text_list)
-            # logger.debug(f"Needed rows: {needed_rows}")                
-
-            if needed_rows > used_rows:
-                scale_x = ((needed_rows - used_rows) / used_rows) * 1 + 1
-                try:  
-                    poly = Polygon(region.unrotated_min_rect[0])
-                    minx, miny, maxx, maxy = poly.bounds
-                    poly = affinity.scale(poly, xfact=scale_x, yfact=1.0, origin=(minx, miny))        
-                
-                    pts = np.array(poly.exterior.coords[:4])  
-                    dst_points = rotate_polygons(  
-                        region.center, pts.reshape(1, -1), -region.angle,  
-                        to_int=False  
-                    ).reshape(-1, 4, 2)  
-                    # 移除边界限制，允许文本超出检测框边界
-                    # dst_points[..., 0] = dst_points[..., 0].clip(0, img.shape[1] - 1)  
-                    # dst_points[..., 1] = dst_points[..., 1].clip(0, img.shape[0] - 1)  
-                    dst_points = dst_points.astype(np.int64)
-                    single_axis_expanded = True
-                    # logger.debug(f"Successfully expanded horizontal text width: xfact={scale_x:.2f}")  
-                except Exception as e:  
-                    # logger.error(f"Failed to expand horizontal text: {e}")  
-                    pass
+        if region.horizontal:
+            # shrink-to-fit: reduce font until text fits within original bubble
+            shrink_fs = target_font_size
+            while shrink_fs > font_size_minimum:
+                line_text_list, _ = text_render.calc_horizontal(
+                    shrink_fs,
+                    region.translation,
+                    max_width=region.unrotated_size[0],
+                    max_height=region.unrotated_size[1],
+                    language=getattr(region, "target_lang", "en_US")
+                )
+                total_h = len(line_text_list) * shrink_fs
+                if total_h <= region.unrotated_size[1]:
+                    break
+                shrink_fs = max(font_size_minimum, shrink_fs - 1)
+            target_font_size = shrink_fs
+            single_axis_expanded = False
+            dst_points = region.min_rect
                     
         if region.vertical:
             used_cols = len(region.texts)
