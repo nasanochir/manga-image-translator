@@ -285,13 +285,13 @@ class MangaTranslator:
             self.batch_concurrent = False
             
         self.ignore_errors = params.get('ignore_errors', False)
-        # check mps for apple silicon or cuda for nvidia
-        device = 'mps' if torch.backends.mps.is_available() else 'cuda'
+        # check xpu for intel arc, mps for apple silicon, or cuda for nvidia
+        device = 'xpu' if torch.xpu.is_available() else ('mps' if torch.backends.mps.is_available() else 'cuda')
         self.device = device if params.get('use_gpu', False) else 'cpu'
         self._gpu_limited_memory = params.get('use_gpu_limited', False)
         if self._gpu_limited_memory and not self.using_gpu:
             self.device = device
-        if self.using_gpu and ( not torch.cuda.is_available() and not torch.backends.mps.is_available()):
+        if self.using_gpu and ( not torch.cuda.is_available() and not torch.backends.mps.is_available() and not torch.xpu.is_available()):
             raise Exception(
                 'CUDA or Metal compatible device could not be found in torch whilst --use-gpu args was set.\n'
                 'Is the correct pytorch version installed? (See https://pytorch.org/)')
@@ -355,7 +355,7 @@ class MangaTranslator:
 
     @property
     def using_gpu(self):
-        return self.device.startswith('cuda') or self.device == 'mps'
+        return self.device.startswith('cuda') or self.device == 'mps' or self.device == 'xpu'
 
     async def translate(self, image: Image.Image, config: Config, image_name: str = None, skip_context_save: bool = False) -> Context:
         """
@@ -709,6 +709,8 @@ class MangaTranslator:
                 await unload_translation(model)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()  # empty CUDA cache
+        elif torch.xpu.is_available():
+            torch.xpu.empty_cache()
 
     # Background models cleanup job.
     async def _detector_cleanup_job(self):
@@ -1083,7 +1085,7 @@ class MangaTranslator:
         # Translation processing below only happens for non-none translator or none translator without prep_manual  
         if self.load_text:  
             input_filename = os.path.splitext(os.path.basename(self.input_files[0]))[0]  
-            with open(self._result_path(f"{input_filename}_translations.txt"), "r") as f:  
+            with open(self._result_path(f"{input_filename}_translations.txt"), "r", encoding="utf-8") as f:
                     translated_sentences = json.load(f)  
         else:  
             # 如果是none翻译器，不需要调用翻译服务，文本已经设置为空  
@@ -1160,7 +1162,7 @@ class MangaTranslator:
             # Save translation if args.save_text is set and quit  
             if self.save_text:  
                 input_filename = os.path.splitext(os.path.basename(self.input_files[0]))[0]  
-                with open(self._result_path(f"{input_filename}_translations.txt"), "w") as f:  
+                with open(self._result_path(f"{input_filename}_translations.txt"), "w", encoding="utf-8") as f:
                     json.dump(translated_sentences, f, indent=4, ensure_ascii=False)  
                 print("Don't continue if --save-text is used")  
                 exit(-1)  
@@ -1558,6 +1560,8 @@ class MangaTranslator:
                         gc.collect()
                         if torch.cuda.is_available():
                             torch.cuda.empty_cache()
+                        elif torch.xpu.is_available():
+                            torch.xpu.empty_cache()
                 except ImportError:
                     pass  # psutil 不可用时忽略
                 except Exception as e:
@@ -1595,6 +1599,8 @@ class MangaTranslator:
                     gc.collect()
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
+                    elif torch.xpu.is_available():
+                        torch.xpu.empty_cache()
                     
                     # 重新设置图片上下文
                     self._set_image_context(recovery_config, image)
@@ -1668,6 +1674,8 @@ class MangaTranslator:
                     gc.collect()
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
+                    elif torch.xpu.is_available():
+                        torch.xpu.empty_cache()
                         
                 except Exception as individual_error:
                     logger.error(f'Individual page translation failed: {individual_error}')
@@ -2064,6 +2072,8 @@ class MangaTranslator:
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
+            elif torch.xpu.is_available():
+                torch.xpu.empty_cache()
                 
         return results
 

@@ -121,6 +121,11 @@ class CommonTranslator(InfererModule):
         self.mtpe_adapter = MTPEAdapter()
         self._last_request_ts = 0
 
+
+    async def unload(self, device: str = None):
+        """No-op for API-based translators. Overridden by OfflineTranslator."""
+        pass
+
     def supports_languages(self, from_lang: str, to_lang: str, fatal: bool = False) -> bool:
         supported_src_languages = ['auto'] + list(self._LANGUAGE_CODE_MAP)
         supported_tgt_languages = list(self._LANGUAGE_CODE_MAP)
@@ -209,10 +214,6 @@ class CommonTranslator(InfererModule):
                 break
 
         translations = [self._clean_translation_output(q, r, to_lang) for q, r in zip(queries, translations)]
-
-        if to_lang == 'ARA':
-            import arabic_reshaper , bidi.algorithm
-            translations = [bidi.algorithm.get_display(arabic_reshaper.reshape(t)) for t in translations]
 
         if use_mtpe:
             translations = await self.mtpe_adapter.dispatch(queries, translations)

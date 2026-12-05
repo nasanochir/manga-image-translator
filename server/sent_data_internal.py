@@ -1,3 +1,4 @@
+import json
 import pickle
 from typing import Mapping, Optional, Callable
 
@@ -6,6 +7,7 @@ from PIL.Image import Image
 from fastapi import HTTPException
 
 from manga_translator import Config
+from manga_translator.mode.share import restricted_loads
 
 NotifyType = Optional[Callable[[int, Optional[bytes]], None]]
 
@@ -27,7 +29,10 @@ async def fetch_data(url, image: Image, config: Config, headers: Mapping[str, st
     async with aiohttp.ClientSession() as session:
         async with session.post(url, data=data, headers=headers) as response:
             if response.status == 200:
-                return pickle.loads(await response.read())
+                try:
+                    return restricted_loads(await response.read())
+                except Exception as e:
+                    raise HTTPException(502, detail=f'Invalid response from upstream: {str(e)}')
             else:
                 raise HTTPException(response.status, detail=await response.text())
 

@@ -59,6 +59,9 @@ def force_cleanup():
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
+    elif torch.xpu.is_available():
+        torch.xpu.empty_cache()
+        torch.xpu.synchronize()
     
     # 尝试清理更多内存  
     try:
@@ -95,7 +98,7 @@ class MangaTranslatorLocal(MangaTranslator):
 
         if config_file_path:
             try:
-                with open(config_file_path, 'r') as file:
+                with open(config_file_path, 'r', encoding='utf-8') as file:
                     config_content = file.read()
             except Exception as e:
                 print("Couldnt read file")
@@ -236,7 +239,7 @@ class MangaTranslatorLocal(MangaTranslator):
 
     async def _translate_file(self, path: str, dest: str, config: Config, ctx: Context) -> bool:
         if path.endswith('.txt'):
-            with open(path, 'r') as f:
+            with open(path, 'r', encoding='utf-8') as f:
                 queries = f.read().split('\n')
             translated_sentences = \
                 await dispatch_translation(config.translator.translator_gen, queries, self.use_mtpe, ctx,
@@ -245,7 +248,7 @@ class MangaTranslatorLocal(MangaTranslator):
             if ext != '.txt':
                 dest = p + '.txt'
             logger.info(f'Saving "{dest}"')
-            with open(dest, 'w') as f:
+            with open(dest, 'w', encoding='utf-8') as f:
                 f.write('\n'.join(translated_sentences))
             return True
 

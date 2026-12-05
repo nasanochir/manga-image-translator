@@ -17,16 +17,16 @@ SAFE_PICKLE_MODULES = frozenset({
     'collections',
     'numpy',
     'numpy.core.multiarray',
+    'numpy._core.multiarray',
     'numpy.dtype',
-    'manga_translator',
-    'manga_translator.utils',
-    'manga_translator.utils.generic',
-    'manga_translator.config'
 })
 
 class RestrictedUnpickler(pickle.Unpickler):
     def find_class(self, module: str, name: str):
-        if module in SAFE_PICKLE_MODULES or module.startswith('PIL.'):
+        if (
+            module in SAFE_PICKLE_MODULES
+            or module.startswith(('PIL', 'shapely', 'manga_translator'))
+        ):
             return super().find_class(module, name)
         raise pickle.UnpicklingError(
             f"Deserialization of {module}.{name} is not allowed"
@@ -140,10 +140,7 @@ class MangaShare:
             self.check_nonce(request)
             self.check_lock()
             method = self.get_fn(method_name)
-            if self.nonce is None:
-                 attr = pickle.loads(await request.body())
-            else:
-                attr = restricted_loads(await request.body())
+            attr = restricted_loads(await request.body())
             try:
                 if asyncio.iscoroutinefunction(method):
                     result = await method(**attr)
@@ -161,7 +158,7 @@ class MangaShare:
             self.check_nonce(request)
             self.check_lock()
             method = self.get_fn(method_name)
-            attr = pickle.loads(await request.body())
+            attr = restricted_loads(await request.body())
 
             # 根据端点类型决定是否使用占位符优化
             config = attr.get('config')
